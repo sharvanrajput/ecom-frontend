@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { useContext, useEffect, useState } from "react";
 
 export default function ProfilePage() {
-  const { token, tokenHydrated } = useContext(ShopContext);
+  const { token, tokenHydrated, handleUnauthorized } = useContext(ShopContext);
   const router = useRouter();
   const [user, setUser] = useState(null);
   const [error, setError] = useState("");
@@ -26,6 +26,10 @@ export default function ProfilePage() {
           headers: { Authorization: `Bearer ${token}` },
           signal: controller.signal,
         });
+        if (response.status === 401) {
+          handleUnauthorized();
+          return;
+        }
         const result = await response.json();
         if (!response.ok || !result.success || !result.user) {
           throw new Error(result.message || "Could not load your profile.");
@@ -40,7 +44,7 @@ export default function ProfilePage() {
 
     fetchProfile();
     return () => controller.abort();
-  }, [router, token, tokenHydrated]);
+  }, [handleUnauthorized, router, token, tokenHydrated]);
 
   return (
     <section className="mx-auto w-full max-w-3xl flex-1 px-4 py-12 sm:px-6 lg:px-8">

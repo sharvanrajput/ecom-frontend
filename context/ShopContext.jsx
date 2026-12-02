@@ -2,9 +2,7 @@
 
 import { ADMIN_API_URL } from "@/lib/admin-api";
 import { useRouter } from "next/navigation";
-import { createContext, useEffect, useState } from "react";
-
-const CART_STORAGE_KEY = "shop-cart";
+import { createContext, useCallback, useEffect, useState } from "react";
 
 export const ShopContext = createContext();
 
@@ -52,10 +50,11 @@ export const ShopContextProvider = ({ children }) => {
   const [productsError, setProductsError] = useState("");
   const [productsRefreshKey, setProductsRefreshKey] = useState(0);
   const [cartItems, setCartItems] = useState({});
-  const [cartHydrated, setCartHydrated] = useState(false);
+  const [cartLoadedForToken, setCartLoadedForToken] = useState("");
   const [cartError, setCartError] = useState("");
   const [token, setToken] = useState("");
   const [tokenHydrated, setTokenHydrated] = useState(false);
+  const cartHydrated = tokenHydrated && (!token || cartLoadedForToken === token);
   const route = useRouter()
 
   useEffect(() => {
@@ -95,22 +94,6 @@ export const ShopContextProvider = ({ children }) => {
 
   useEffect(() => {
     try {
-      const savedCart = localStorage.getItem(CART_STORAGE_KEY);
-      if (savedCart) {
-        // eslint-disable-next-line react-hooks/set-state-in-effect
-        setCartItems(normalizeCart(JSON.parse(savedCart)));
-      }
-    } catch (error) {
-      console.error("Could not restore the saved shop session.", error);
-      setCartError("Your saved cart could not be restored.");
-    } finally {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setCartHydrated(true);
-    }
-  }, []);
-
-  useEffect(() => {
-    try {
       const savedToken = localStorage.getItem("token");
       if (savedToken) {
         // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -119,21 +102,50 @@ export const ShopContextProvider = ({ children }) => {
     } catch (error) {
       console.error("Could not restore the saved shop session.", error);
     } finally {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
       setTokenHydrated(true);
     }
   }, []);
 
+  const updateToken = useCallback((newToken) => {
+    const nextToken = newToken || "";
+    setToken(nextToken);
+    if (!nextToken) {
+      setCartItems({});
+      setCartLoadedForToken("");
+      setCartError("");
+    }
+
+    try {
+      if (nextToken) {
+        localStorage.setItem("token", nextToken);
+      } else {
+        localStorage.removeItem("token");
+      }
+    } catch (error) {
+      console.error("Could not update the saved shop session.", error);
+    }
+  }, []);
+
+  const handleUnauthorized = useCallback(() => {
+    updateToken("");
+    route.replace("/login");
+  }, [route, updateToken]);
+
   useEffect(() => {
-    if (!cartHydrated || !token) return;
+    if (!tokenHydrated || !token) return;
 
     const controller = new AbortController();
+
     const fetchUserCart = async () => {
       try {
         const response = await fetch(`${ADMIN_API_URL}/api/cart/get`, {
           headers: { Authorization: `Bearer ${token}` },
           signal: controller.signal,
         });
+        if (response.status === 401) {
+          handleUnauthorized();
+          return;
+        }
         const result = await response.json();
 
         if (!response.ok || !result.success || !result.cart) {
@@ -146,44 +158,20 @@ export const ShopContextProvider = ({ children }) => {
         if (!controller.signal.aborted) {
           setCartError(error.message || "Could not load your account cart.");
         }
+      } finally {
+        if (!controller.signal.aborted) {
+          setCartLoadedForToken(token);
+        }
       }
     };
 
     fetchUserCart();
     return () => controller.abort();
-  }, [cartHydrated, token]);
-
-  useEffect(() => {
-    if (!cartHydrated) return;
-
-    try {
-      localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cartItems));
-    } catch (error) {
-      console.error("Could not persist the shopping cart.", error);
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setCartError("Cart changes could not be saved in this browser.");
-    }
-  }, [cartHydrated, cartItems]);
+  }, [tokenHydrated, token, handleUnauthorized]);
 
   const refreshProducts = () => {
     setProductsLoading(true);
     setProductsRefreshKey((key) => key + 1);
-  };
-
-  const updateToken = (newToken) => {
-    const nextToken = newToken || "";
-    setToken(nextToken);
-    if (!nextToken) setCartItems({});
-
-    try {
-      if (nextToken) {
-        localStorage.setItem("token", nextToken);
-      } else {
-        localStorage.removeItem("token");
-      }
-    } catch (error) {
-      console.error("Could not update the saved shop session.", error);
-    }
   };
 
   const persistCartChange = async (action, payload) => {
@@ -198,6 +186,10 @@ export const ShopContextProvider = ({ children }) => {
         },
         body: JSON.stringify(payload),
       });
+      if (response.status === 401) {
+        handleUnauthorized();
+        return;
+      }
       const result = await response.json();
 
       if (!response.ok || !result.success) {
@@ -328,6 +320,7 @@ export const ShopContextProvider = ({ children }) => {
     clearCart,
     token,
     setToken: updateToken,
+    handleUnauthorized,
   };
 
   return <ShopContext.Provider value={value}>{children}</ShopContext.Provider>;
