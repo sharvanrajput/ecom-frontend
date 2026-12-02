@@ -9,7 +9,7 @@ export function AdminContextProvider({ children }) {
   const [isAdminHydrated, setIsAdminHydrated] = useState(false);
 
   useEffect(() => {
-    const storedToken = localStorage.getItem("admin-token") || "";
+    const storedToken = localStorage.getItem("adminToken") || "";
 
     const verifyAdmin = async () => {
       try {
@@ -21,13 +21,13 @@ export function AdminContextProvider({ children }) {
         );
 
         if (!response.ok) {
-          localStorage.removeItem("admin-token");
+          localStorage.removeItem("adminToken");
           setAdminToken("");
         } else {
           setAdminToken(storedToken);
         }
       } catch {
-        localStorage.removeItem("admin-token");
+        localStorage.removeItem("adminToken");
         setAdminToken("");
       } finally {
         setIsAdminHydrated(true);
@@ -38,12 +38,12 @@ export function AdminContextProvider({ children }) {
   }, []);
 
   const AdminLogin = (token) => {
-    localStorage.setItem("admin-token", token);
+    localStorage.setItem("adminToken", token);
     setAdminToken(token);
   };
 
   const AdminLogout = () => {
-    localStorage.removeItem("admin-token");
+    localStorage.removeItem("adminToken");
     setAdminToken("");
   };
 

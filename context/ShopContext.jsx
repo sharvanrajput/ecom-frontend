@@ -55,6 +55,7 @@ export const ShopContextProvider = ({ children }) => {
   const [cartHydrated, setCartHydrated] = useState(false);
   const [cartError, setCartError] = useState("");
   const [token, setToken] = useState("");
+  const [tokenHydrated, setTokenHydrated] = useState(false);
   const route = useRouter()
 
   useEffect(() => {
@@ -117,8 +118,40 @@ export const ShopContextProvider = ({ children }) => {
       }
     } catch (error) {
       console.error("Could not restore the saved shop session.", error);
+    } finally {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setTokenHydrated(true);
     }
   }, []);
+
+  useEffect(() => {
+    if (!cartHydrated || !token) return;
+
+    const controller = new AbortController();
+    const fetchUserCart = async () => {
+      try {
+        const response = await fetch(`${ADMIN_API_URL}/api/cart/get`, {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: controller.signal,
+        });
+        const result = await response.json();
+
+        if (!response.ok || !result.success || !result.cart) {
+          throw new Error(result.message || "Could not load your account cart.");
+        }
+
+        setCartItems(normalizeCart(result.cart));
+        setCartError("");
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setCartError(error.message || "Could not load your account cart.");
+        }
+      }
+    };
+
+    fetchUserCart();
+    return () => controller.abort();
+  }, [cartHydrated, token]);
 
   useEffect(() => {
     if (!cartHydrated) return;
@@ -140,6 +173,7 @@ export const ShopContextProvider = ({ children }) => {
   const updateToken = (newToken) => {
     const nextToken = newToken || "";
     setToken(nextToken);
+    if (!nextToken) setCartItems({});
 
     try {
       if (nextToken) {
@@ -149,6 +183,30 @@ export const ShopContextProvider = ({ children }) => {
       }
     } catch (error) {
       console.error("Could not update the saved shop session.", error);
+    }
+  };
+
+  const persistCartChange = async (action, payload) => {
+    if (!token) return;
+
+    try {
+      const response = await fetch(`${ADMIN_API_URL}/api/cart/${action}`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(payload),
+      });
+      const result = await response.json();
+
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || "Could not save your cart.");
+      }
+
+      setCartError("");
+    } catch (error) {
+      setCartError(error.message || "Could not save your cart.");
     }
   };
 
@@ -191,6 +249,7 @@ export const ShopContextProvider = ({ children }) => {
       };
     });
 
+    void persistCartChange("add", { itemId: productId, size: selectedSize });
     return true;
   };
 
@@ -214,6 +273,11 @@ export const ShopContextProvider = ({ children }) => {
 
     const sizeKey = size ? String(size).toLowerCase() : "one-size";
     setCartError("");
+    void persistCartChange("update", {
+      itemId: productId,
+      size,
+      quantity: Math.max(nextQuantity, 0),
+    });
     setCartItems((currentItems) => {
       const productItems = currentItems[productId];
       if (!productItems || productItems[sizeKey] === undefined) {
@@ -256,6 +320,7 @@ export const ShopContextProvider = ({ children }) => {
     cartItems,
     cartHydrated,
     cartError,
+    tokenHydrated,
     productCount,
     addToCart,
     updateCartQuantity,

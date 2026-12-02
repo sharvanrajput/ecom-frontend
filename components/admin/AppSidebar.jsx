@@ -141,6 +141,13 @@ export function AppSidebar() {
 
           <DropdownMenuContent side="top" align="start">
             <DropdownMenuItem
+              onSelect={() => router.push("/admin/profile")}
+              className="cursor-pointer"
+            >
+              <UserRound className="mr-2 size-4" />
+              Profile
+            </DropdownMenuItem>
+            <DropdownMenuItem
               onSelect={handleLogout}
               className="cursor-pointer text-red-600 focus:text-red-600"
             >
